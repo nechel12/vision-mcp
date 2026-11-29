@@ -41,7 +41,7 @@ models at https://openrouter.ai/models (filter input modality = image, price = 0
 ### Option A — run from source (simplest)
 
 ```bash
-git clone https://github.com/<you>/vision-mcp
+git clone https://github.com/nechel12/vision-mcp
 cd vision-mcp
 # no npm install needed (zero deps)
 export OPENROUTER_API_KEY=sk-or-v1-...
