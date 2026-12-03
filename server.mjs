@@ -89,10 +89,12 @@ async function callModel(model, imageUri, prompt, attempts) {
     ] }],
   }
   let lastErr = null
+  let requestAttempts = 0
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS)
     try {
+      requestAttempts++
       const res = await fetch(`${API}/chat/completions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
@@ -104,11 +106,11 @@ async function callModel(model, imageUri, prompt, attempts) {
       if (res.ok) {
         const c = json?.choices?.[0]?.message?.content
         const content = Array.isArray(c) ? c.map((p) => p?.text || '').join('') : c
-        if (content && content.trim()) return { content: content.trim(), servedModel: json?.model || model }
+        if (content && content.trim()) return { content: content.trim(), servedModel: json?.model || model, requestAttempts }
         lastErr = { status: res.status, message: 'empty response' }
       } else if (res.status === 401 || res.status === 403) {
         lastErr = { status: res.status, message: json?.error?.message || text.slice(0, 160) }
-        return { authError: lastErr }
+        return { authError: lastErr, requestAttempts }
       } else {
         lastErr = { status: res.status, message: json?.error?.message || text.slice(0, 160) }
       }
@@ -122,7 +124,7 @@ async function callModel(model, imageUri, prompt, attempts) {
       await sleep(wait)
     }
   }
-  return { fail: lastErr }
+  return { fail: lastErr, requestAttempts }
 }
 
 async function analyze(prompt, image) {
@@ -133,9 +135,11 @@ async function analyze(prompt, image) {
 
   const tried = []
   let authBlocked = false
+  let requestAttempts = 0
   for (const step of chain) {
     const r = await callModel(step.model, imageUri, prompt, step.attempts)
-    if (r.content) return { content: r.content, servedModel: r.servedModel, attempts: tried.length + 1, tried }
+    requestAttempts += r.requestAttempts
+    if (r.content) return { content: r.content, servedModel: r.servedModel, attempts: tried.length + 1, requestAttempts, tried }
     tried.push({ model: step.model, free: step.free, status: r.fail?.status ?? r.authError?.status ?? 'ERR', message: (r.fail?.message ?? r.authError?.message ?? '').slice(0, 120) })
     if (r.authError) { authBlocked = true; break }
   }
@@ -144,6 +148,7 @@ async function analyze(prompt, image) {
     (authBlocked ? ' (auth/permission error — check OPENROUTER_API_KEY)' : ' — all free models rate-limited/down and paid fallback unavailable')
   )
   e.detail = tried
+  e.requestAttempts = requestAttempts
   throw e
 }
 
@@ -157,7 +162,7 @@ const TOOLS = [
       'then a cheap paid fallback, with retries). Use it when you cannot see the image yourself: ' +
       'UI/design review, OCR, "what is on this screenshot", comparing a render to an expectation. ' +
       'Pass a local file path or an http(s) URL. YOU write the prompt for your task. ' +
-      'Returns { content, servedModel, attempts, tried }.',
+      'Returns { content, servedModel, attempts, requestAttempts, tried }.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -195,7 +200,7 @@ async function handle(msg) {
         const a = params.arguments || {}
         reply(id, toolResult(await analyze(a.prompt, a.image)))
       } catch (e) {
-        reply(id, { content: [{ type: 'text', text: JSON.stringify({ error: e.message, ...(e.detail ? { detail: e.detail } : {}) }, null, 2) }], isError: true })
+        reply(id, { content: [{ type: 'text', text: JSON.stringify({ error: e.message, ...(e.detail ? { detail: e.detail } : {}), ...(e.requestAttempts !== undefined ? { requestAttempts: e.requestAttempts } : {}) }, null, 2) }], isError: true })
       }
       return
     }

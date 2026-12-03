@@ -7,7 +7,7 @@ render to an expectation — using **free OpenRouter vision models**.
 Zero dependencies. Speaks MCP over stdio. The agent calls one tool:
 
 ```
-analyze_image(prompt, image)  ->  { content, servedModel, attempts, tried }
+analyze_image(prompt, image)  ->  { content, servedModel, attempts, requestAttempts, tried }
 ```
 
 - `image` = local file path **or** http(s) URL.
@@ -15,6 +15,11 @@ analyze_image(prompt, image)  ->  { content, servedModel, attempts, tried }
   URLs but accepts base64), then calls OpenRouter.
 - **Model chain:** several free vision models first (each with retries), then a cheap paid
   fallback. First model that answers wins; the result says which one served it.
+
+`attempts` is the number of models tried (unchanged for compatibility).
+`requestAttempts` counts outbound OpenRouter call attempts, including retries, failures, and paid
+fallback attempts. It is also included in chain errors. It does not indicate how many requests
+were billed or counted against a provider quota.
 
 ## Why
 
